@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: Alex-Sampson/Alex-Sampson.github.io
           ref: redesign-v2
@@ -31,7 +31,8 @@ jobs:
           from pathlib import Path
           import re, shutil
           from urllib.parse import urlsplit, unquote
-          root = Path('_site')
+          root = Path('_preview')
+          shutil.copytree('_site', root)
           prefix = '/academic-preview'
           for p in list(root.rglob('*')):
               if p == root / 'notes' or p.name.lower() in ('draft', 'drafts', '_drafts', 'feed.xml', 'sitemap.xml', 'robots.txt', 'cname'):
@@ -58,7 +59,7 @@ jobs:
               print('Checked', p)
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: ./_site
+          path: ./_preview
   deploy:
     needs: build
     runs-on: ubuntu-latest
