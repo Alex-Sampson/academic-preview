@@ -1,0 +1,73 @@
+name: Academic preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: academic-preview
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Alex-Sampson/Alex-Sampson.github.io
+          ref: redesign-v2
+          persist-credentials: false
+      - name: Configure preview only
+        run: |
+          git rev-parse HEAD
+          printf '\npreview: true\nbaseurl: /academic-preview\n' >> _config.yml
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+      - name: Guard the preview and check navigation
+        shell: python
+        run: |
+          from pathlib import Path
+          import re, shutil
+          from urllib.parse import urlsplit, unquote
+          root = Path('_site')
+          prefix = '/academic-preview'
+          for p in list(root.rglob('*')):
+              if p == root / 'notes' or p.name.lower() in ('draft', 'drafts', '_drafts', 'feed.xml', 'sitemap.xml', 'robots.txt', 'cname'):
+                  if p.is_dir(): shutil.rmtree(p)
+                  else: p.unlink(missing_ok=True)
+          for p in root.rglob('*.html'):
+              s = p.read_text()
+              s = re.sub(r'(?is)<script\b[^>]*umami\.is[^>]*>.*?</script>', '', s)
+              s = re.sub(r'(?i)(\b(?:href|src|action)=["\x27])(?:https://alex-sampson\.github\.io)?/(?!/|academic-preview(?:/|$))', r'\g<1>/academic-preview/', s)
+              s = re.sub(r'(?i)<head(\s[^>]*)?>', r'\g<0><meta name="robots" content="noindex, nofollow">', s, count=1) if 'noindex' not in s else s
+              if 'noindex' not in s: s = '<meta name="robots" content="noindex, nofollow">'+s
+              assert 'cloud.umami.is' not in s and '/drafts/' not in s.lower(), p
+              p.write_text(s)
+          for slug in ('', 'research', 'projects', 'teaching', 'talks', 'cv'):
+              p = root / slug / 'index.html'
+              s = p.read_text()
+              assert 'class="stamp"' in s and 'noindex' in s and 'data-website-id=' not in s, p
+              for link in re.findall(r'(?:href|src)="(/[^" ]*)"', s):
+                  path = unquote(urlsplit(link).path)
+                  assert path.startswith(prefix+'/'), (p, link)
+                  target = root / path[len(prefix)+1:]
+                  if path.endswith('/'): target = target / 'index.html'
+                  assert target.is_file(), (p, link)
+              print('Checked', p)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
